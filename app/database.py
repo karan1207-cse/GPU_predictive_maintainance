@@ -1,5 +1,11 @@
 """
-database.py — SQLAlchemy setup with PostgreSQL / SQLite fallback.
+database.py — SQLAlchemy setup for Oracle Database, PostgreSQL or SQLite.
+
+Set DATABASE_URL (in the environment or the project's .env file), e.g.
+  oracle+oracledb://gpu_app:<password>@localhost:1521/?service_name=FREEPDB1
+Without it the app falls back to a local SQLite file.
+The Oracle schema (constraints, PL/SQL package, trigger, views, nightly job)
+is created by scripts/oracle_setup.py from the files in db/oracle/.
 """
 import os
 import uuid
@@ -11,9 +17,23 @@ from sqlalchemy import (
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 # ── Connection ──────────────────────────────────────────────────────────────
-DATABASE_URL = os.getenv(
-    "DATABASE_URL",
-    "sqlite:///./predictions.db"   # SQLite fallback for local dev
+def _read_dotenv_value(key: str):
+    """Return KEY's value from the project's .env file, if there is one."""
+    env_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env")
+    if not os.path.exists(env_path):
+        return None
+    with open(env_path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if line.startswith(key + "="):
+                return line.split("=", 1)[1].strip()
+    return None
+
+
+DATABASE_URL = (
+    os.getenv("DATABASE_URL")
+    or _read_dotenv_value("DATABASE_URL")
+    or "sqlite:///./predictions.db"   # SQLite fallback for local dev
 )
 
 connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
@@ -26,15 +46,15 @@ Base = declarative_base()
 class PredictionRecord(Base):
     __tablename__ = "predictions"
 
-    prediction_id   = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    prediction_id   = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     timestamp       = Column(DateTime, default=lambda: datetime.now(timezone.utc))
-    gpu_id          = Column(String, index=True, nullable=True)
-    hostname        = Column(String, index=True, nullable=True)
-    serial          = Column(String, nullable=True)
+    gpu_id          = Column(String(64), index=True, nullable=True)
+    hostname        = Column(String(128), index=True, nullable=True)
+    serial          = Column(String(64), nullable=True)
     failure_probability = Column(Float, nullable=False)
-    risk_level      = Column(String, nullable=False)   # HIGH / MEDIUM / LOW
-    model_name      = Column(String, default="GPU_Failure_XGBoost")
-    model_version   = Column(String, default="1")
+    risk_level      = Column(String(10), nullable=False)   # HIGH / MEDIUM / LOW
+    model_name      = Column(String(64), default="GPU_Failure_XGBoost")
+    model_version   = Column(String(16), default="1")
     features_json   = Column(Text, nullable=True)      # JSON blob for replay
     acknowledged    = Column(Boolean, default=False, nullable=False)
     created_at      = Column(DateTime, default=lambda: datetime.now(timezone.utc))
