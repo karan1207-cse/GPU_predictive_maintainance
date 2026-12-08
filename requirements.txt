@@ -23,6 +23,7 @@ pydantic>=2.10.0
 
 # Database
 sqlalchemy>=2.0.0
+oracledb>=2.0.0           # Oracle Database driver
 
 # Monitoring
 prometheus-fastapi-instrumentator>=7.0.0
