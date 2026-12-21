@@ -5,6 +5,14 @@ from app.main import app
 client = TestClient(app)
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _run_app_startup():
+    # Entering the client runs the startup hook (create tables, seed data);
+    # without it a fresh checkout has no "predictions" table.
+    with client:
+        yield
+
+
 def test_health():
     response = client.get("/health")
     assert response.status_code == 200
