@@ -198,6 +198,14 @@ def test_dashboard_model_monitoring():
     assert "feature_drift" in data
 
 
+def test_drift_labels_agree_with_verdict():
+    data = client.get("/dashboard/model-monitoring").json()
+    for fd in data["feature_drift"]:
+        assert fd["drifted"] == (fd["drift_classification"] == "HIGH")
+    if data["feature_drift"]:
+        assert data["drift_detected"] == (data["drift_classification"] == "HIGH")
+
+
 def test_metrics_prometheus():
     response = client.get("/metrics")
     assert response.status_code == 200

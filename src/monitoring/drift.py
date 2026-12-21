@@ -109,7 +109,9 @@ def compute_drift() -> Dict[str, Any]:
                     if col_name in available:
                         drifted = bool(col_data.get("drift_detected", False))
                         score = float(col_data.get("drift_score", 0.0))
-                        classification = _classify_drift(score)
+                        # Evidently's score is a test statistic or p-value whose
+                        # direction depends on the test, so label from its verdict.
+                        classification = "HIGH" if drifted else "LOW"
                         feature_drift.append({
                             "feature": str(col_name),
                             "drift_score": round(score, 4),
@@ -119,12 +121,10 @@ def compute_drift() -> Dict[str, Any]:
                         if drifted:
                             overall_drifted = True
 
-        # Overall classification based on max drift score
-        max_score = max((fd["drift_score"] for fd in feature_drift), default=0.0)
         return {
             "drift_detected": bool(overall_drifted),
             "feature_drift": feature_drift,
-            "drift_classification": _classify_drift(max_score),
+            "drift_classification": _overall_classification(feature_drift),
         }
     except Exception as e:
         return _simple_drift(reference, current, available)
@@ -140,9 +140,20 @@ def _classify_drift(score: float) -> str:
         return "LOW"
 
 
+def _overall_classification(feature_drift: List[Dict[str, Any]]) -> str:
+    """Worst per-feature label, so the summary never disagrees with the bars."""
+    labels = {fd["drift_classification"] for fd in feature_drift}
+    for level in ("HIGH", "MODERATE"):
+        if level in labels:
+            return level
+    return "LOW"
+
+
 def _simple_drift(reference: pd.DataFrame, current: pd.DataFrame, features: List[str]) -> Dict[str, Any]:
     """
-    Simple drift detection fallback using KS-like relative mean shift.
+    Simple drift detection fallback: shift of the mean between the two halves,
+    in reference standard deviations. With ~250 rows per half a 0.30 shift is
+    about three standard errors, so it is treated as drift (HIGH).
     """
     feature_drift = []
     overall_drifted = False
@@ -157,8 +168,8 @@ def _simple_drift(reference: pd.DataFrame, current: pd.DataFrame, features: List
         else:
             shift = 0.0
 
-        drifted = bool(shift > 2.0)  # > 2 std deviations = drift
         classification = _classify_drift(shift)
+        drifted = classification == "HIGH"
         feature_drift.append({
             "feature":     str(feat),
             "drift_score": round(float(shift), 4),
@@ -168,9 +179,8 @@ def _simple_drift(reference: pd.DataFrame, current: pd.DataFrame, features: List
         if drifted:
             overall_drifted = True
 
-    max_score = max((fd["drift_score"] for fd in feature_drift), default=0.0)
     return {
         "drift_detected": bool(overall_drifted),
         "feature_drift":  feature_drift,
-        "drift_classification": _classify_drift(max_score),
+        "drift_classification": _overall_classification(feature_drift),
     }
